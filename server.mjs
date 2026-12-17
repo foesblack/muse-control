@@ -6,11 +6,17 @@ import { networkInterfaces } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { loadEnvFile } from 'node:process';
 import { configure, engines, execute, health } from './integrations.mjs';
+import { configureTelegram, runTelegram, showTelegramOwner } from './telegram.mjs';
 
 try {
   loadEnvFile(new URL('./.env', import.meta.url));
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
+}
+
+if (process.argv[2] === '--telegram-owner') {
+  await showTelegramOwner(process.env);
+  process.exit();
 }
 
 const port = Number(process.env.PORT ?? 8734);
@@ -20,6 +26,7 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) {
 
 const config = configure(process.env);
 const lan = configureLan(process.env);
+const telegram = configureTelegram(process.env);
 const data = new URL('./data/', import.meta.url);
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
@@ -33,7 +40,9 @@ let db;
 const running = new Map();
 const resultLimit = 120000;
 
-class InputError extends Error {}
+class InputError extends Error {
+  name = 'InputError';
+}
 
 function digest(value) {
   return createHash('sha256').update(value).digest();
@@ -85,6 +94,10 @@ async function readTask(req) {
   } catch {
     throw new InputError('Isi permintaan harus JSON.');
   }
+  return validateTask(value);
+}
+
+function validateTask(value) {
   const targets = value?.engines;
   const prompt = typeof value?.prompt === 'string' ? value.prompt.trim() : '';
   if (!prompt || prompt.length > 12000) throw new InputError('Masukkan 1–12.000 karakter.');
@@ -99,22 +112,61 @@ async function readTask(req) {
   return { targets, prompt };
 }
 
-function enqueue({ targets, prompt }) {
+function enqueue({ targets, prompt }, receipt) {
+  if (receipt) {
+    const previous = db.prepare('SELECT task_id FROM telegram_tasks WHERE bot_id = ? AND update_id = ?')
+      .get(receipt.botId, receipt.updateId);
+    if (previous) return previous.task_id;
+  }
   if (db.prepare("SELECT COUNT(*) AS total FROM tasks WHERE state IN ('queued', 'running')").get().total >= 60) {
     throw new InputError('Antrean penuh. Tunggu beberapa pekerjaan selesai.');
   }
   const now = new Date().toISOString();
   const insert = db.prepare('INSERT INTO tasks (id, engine, prompt, state, created, updated) VALUES (?, ?, ?, ?, ?, ?)');
+  const ids = targets.map(() => randomUUID());
   db.exec('BEGIN');
   try {
-    for (const id of targets) insert.run(randomUUID(), id, prompt, 'queued', now, now);
+    for (const [index, engine] of targets.entries()) insert.run(ids[index], engine, prompt, 'queued', now, now);
+    if (receipt) {
+      db.prepare('INSERT INTO telegram_tasks (task_id, bot_id, owner_id, update_id) VALUES (?, ?, ?, ?)')
+        .run(ids[0], receipt.botId, receipt.owner, receipt.updateId);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
   }
   schedule();
+  return ids[0];
 }
+
+const telegramScope = `SELECT tasks.* FROM telegram_tasks
+  JOIN tasks ON tasks.id = telegram_tasks.task_id
+  WHERE bot_id = ? AND owner_id = ?`;
+
+const telegramJobs = {
+  enqueue(bot, updateId, engine, prompt) {
+    return enqueue(validateTask({ engines: [engine], prompt }), {
+      botId: bot.botId, owner: bot.owner, updateId,
+    });
+  },
+  recent(bot) {
+    return db.prepare(telegramScope + ' ORDER BY tasks.rowid DESC LIMIT 8').all(bot.botId, bot.owner);
+  },
+  find(bot, prefix) {
+    const id = prefix.replace(/^#/, '').toLowerCase();
+    if (!/^[\da-f-]{8,36}$/.test(id)) return null;
+    const matches = db.prepare(telegramScope + ' AND tasks.id LIKE ? LIMIT 2').all(bot.botId, bot.owner, id + '%');
+    return matches.length === 1 ? matches[0] : null;
+  },
+  pendingResults(bot) {
+    return db.prepare(telegramScope + ` AND delivered = 0 AND state IN ('done', 'failed', 'interrupted')
+      ORDER BY tasks.rowid LIMIT 5`).all(bot.botId, bot.owner);
+  },
+  delivered(id) {
+    db.prepare('UPDATE telegram_tasks SET delivered = 1 WHERE task_id = ?').run(id);
+  },
+};
 
 function update(id, state, value = null) {
   db.prepare('UPDATE tasks SET state = ?, result = ?, updated = ? WHERE id = ?')
@@ -210,6 +262,10 @@ server.listen(port, '127.0.0.1', () => {
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY, engine TEXT NOT NULL, prompt TEXT NOT NULL,
       state TEXT NOT NULL, result TEXT, created TEXT NOT NULL, updated TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS telegram_tasks (
+      task_id TEXT PRIMARY KEY REFERENCES tasks(id), bot_id TEXT NOT NULL, owner_id TEXT NOT NULL,
+      update_id INTEGER NOT NULL, delivered INTEGER NOT NULL DEFAULT 0, UNIQUE (bot_id, update_id)
     );`);
   const interrupted = db.prepare("SELECT id, engine FROM tasks WHERE state = 'running'").all();
   for (const task of interrupted) {
@@ -221,6 +277,10 @@ server.listen(port, '127.0.0.1', () => {
   }
   console.log('Muse Control · http://127.0.0.1:' + port + (config.demo ? ' (demo)' : ''));
   schedule();
+  if (telegram) {
+    console.log('Bot Telegram aktif untuk satu akun pemilik.');
+    void runTelegram(telegram, telegramJobs, { signal: new AbortController().signal });
+  }
   if (lan) {
     const lanServer = createServer(handleRequest);
     lanServer.on('error', error => console.error('Akses Wi-Fi gagal: ' + error.message));

@@ -34,6 +34,16 @@ New-NetFirewallRule -DisplayName 'Muse Control LAN' -Direction Inbound -Action A
 
 Jika IP berubah, perbarui `LAN_HOST` dan alamat pada aturan firewall yang kamu buat. Tetap gunakan Wi-Fi yang kamu percayai karena akses LAN memakai HTTP. Kosongkan `LAN_HOST` dan jalankan ulang panel untuk mematikan akses Wi-Fi.
 
+## Kontrol dari Telegram
+
+1. Di iPhone, buka [@BotFather](https://t.me/BotFather), kirim `/newbot`, lalu buat bot khusus Muse Control. Isi `TELEGRAM_BOT_TOKEN` di `.env` pada PC dengan token bot. Simpan token di PC.
+2. Buka chat pribadi bot dari akun Telegram kamu dan kirim `/start`. Saat Muse Control berhenti, jalankan `npm run telegram:owner` di folder proyek. Salin nilai `TELEGRAM_OWNER_ID` untuk akunmu ke `.env`. Cocokkan nama akun yang dicetak sebelum memilih ID.
+3. Jalankan `npm start`. Di chat bot, ketik `/tugas`, pilih layanan, lalu kirim instruksi. Bot memberi nomor antrean dan mengirim jawaban saat tugas selesai. Hasil panjang dikirim sebagai berkas teks. Gunakan `/status` dan `/hasil ID` untuk membuka hasil lagi.
+
+Jalan pintas tersedia melalui `/relay instruksi`, `/bridge instruksi`, dan `/ray teks`. Jalankan hanya satu instance Muse Control untuk bot ini. Jika Telegram menampilkan HTTP 409, periksa apakah bot masih berjalan di proses lain atau masih dipakai webhook. Gunakan bot baru khusus Muse Control untuk setup paling sederhana.
+
+Bot hanya menerima pesan pribadi dari ID pada `TELEGRAM_OWNER_ID`. Tugas masuk ke antrean yang sama dengan panel web. PC harus menyala dan bisa menghubungi Telegram lewat internet. Kamu bisa memakai data seluler iPhone, serta membiarkan `LAN_HOST` kosong jika memakai Telegram saja. Gunakan `DEMO=true` untuk mencoba alur sebelum menghubungkan layanan sungguhan.
+
 ## Hubungkan layanan sungguhan
 
 1. Salin `.env.example` menjadi `.env`. Pastikan `DEMO=false`.
