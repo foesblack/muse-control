@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Muse Control</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/panel.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap bar">
+      <div class="identity"><span class="logo" aria-hidden="true">M</span><span>Muse Control</span></div>
+      <span id="mode" class="badge neutral">Memuat</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <h1>Panel pekerjaan</h1>
+      <p>Kirim tugas ke Muse, kelola antrean VPS, dan jalankan komputasi di Ray.</p>
+    </div>
+    <section aria-labelledby="service-title">
+      <div class="section-line">
+        <h2 id="service-title">Layanan</h2>
+        <button type="button" class="quiet" id="refresh">Cek koneksi</button>
+      </div>
+      <div id="services" class="services"></div>
+    </section>
+    <div class="workspace">
+      <section class="surface composer" aria-labelledby="new-title">
+        <h2 id="new-title">Tugas baru</h2>
+        <form id="dispatch">
+          <fieldset><legend>Tujuan</legend><div id="targets" class="targets"></div></fieldset>
+          <label for="prompt">Instruksi atau teks input</label>
+          <textarea id="prompt" name="prompt" rows="7" required maxlength="12000" placeholder="Contoh: Buat tiga ide video untuk Rexlox."></textarea>
+          <p class="note">Ray menghitung kata dari teks input. Setiap layanan yang dipilih menerima tugas sendiri.</p>
+          <button type="submit" id="submit" disabled>Kirim tugas</button>
+          <p id="feedback" role="status"></p>
+        </form>
+      </section>
+      <section class="surface history" aria-labelledby="history-title">
+        <div class="section-line">
+          <h2 id="history-title">Antrean dan hasil</h2>
+          <span class="badge neutral" id="summary">0 aktif</span>
+        </div>
+        <div id="tasks" class="tasks"><p class="empty">Belum ada tugas.</p></div>
+      </section>
+    </div>
+  </main>
+  <dialog id="detail">
+    <form method="dialog" class="section-line">
+      <h2 id="detail-title">Detail tugas</h2>
+      <button type="submit" class="quiet">Tutup</button>
+    </form>
+    <p id="detail-state"></p>
+    <h3>Input</h3><pre id="detail-prompt"></pre>
+    <h3>Hasil</h3><pre id="detail-result"></pre>
+  </dialog>
+</body>
+</html>
