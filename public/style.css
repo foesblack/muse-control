@@ -59,3 +59,5 @@ dialog h3 { margin-top: 16px; }
 dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0 0; padding: 9px; background: var(--fog); font: inherit; border-radius: 6px; }
 #detail-state { margin-top: 7px; color: var(--muted); }
 @media (max-width: 760px) { .services, .workspace { grid-template-columns: 1fr; } .wrap { width: calc(100% - 28px); } }
+[data-mini-app] textarea { font-size: 16px; }
+[data-mini-app] main { padding-bottom: env(safe-area-inset-bottom); }

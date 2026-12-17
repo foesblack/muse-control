@@ -72,10 +72,12 @@ export async function showTelegramOwner(env) {
   }
 }
 
-export async function runTelegram(config, jobs, { signal, call = createClient(config.token) }) {
+export async function runTelegram(config, jobs, { signal, miniAppUrl, call = createClient(config.token) }) {
   let offset = 0;
   let target;
   let delay = 1000;
+  let nextMenuAttempt = miniAppUrl ? 0 : Infinity;
+  const appButton = { text: 'Buka Panel', web_app: { url: miniAppUrl } };
 
   const send = (text, replyMarkup) => call('sendMessage', {
     chat_id: config.owner, text, reply_markup: replyMarkup,
@@ -103,6 +105,13 @@ export async function runTelegram(config, jobs, { signal, call = createClient(co
     const command = /^\/([a-z]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i.exec(text);
     const action = command?.[1]?.toLowerCase();
     const argument = command?.[2]?.trim();
+    if (action === 'start' && miniAppUrl) {
+      nextMenuAttempt = 0;
+      await send('Buka dashboard untuk mengirim tugas dan melihat hasil. Gunakan /tugas untuk pilihan lewat chat.', {
+        inline_keyboard: [[appButton]],
+      });
+      return;
+    }
     if (['start', 'tugas', 'help'].includes(action)) {
       await send('Pilih layanan, lalu kirim instruksi atau teks.\n\n/relay instruksi\n/bridge instruksi\n/ray teks\n/status untuk melihat tugas terakhir\n/hasil ID untuk membuka hasil\n/batal untuk membatalkan pilihan layanan.', keyboard);
       return;
@@ -149,6 +158,16 @@ export async function runTelegram(config, jobs, { signal, call = createClient(co
 
   while (!signal.aborted) {
     try {
+      if (Date.now() >= nextMenuAttempt) {
+        nextMenuAttempt = Date.now() + 60000;
+        try {
+          await call('setChatMenuButton', { chat_id: Number(config.owner), menu_button: { type: 'web_app', ...appButton } }, signal);
+          nextMenuAttempt = Infinity;
+        } catch {
+          if (signal.aborted) return;
+          console.error('Telegram: tombol Mini App belum terpasang. Mencoba lagi.');
+        }
+      }
       for (const task of jobs.pendingResults(config)) {
         await result(task);
         jobs.delivered(task.id);

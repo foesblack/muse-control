@@ -9,6 +9,9 @@ const connections = {
 };
 const names = { relay: 'Muse OpenCode', bridge: 'Muse Bridge', ray: 'Ray' };
 let queueSignature = '';
+const embedded = document.documentElement.hasAttribute('data-mini-app');
+const telegram = embedded ? window.Telegram?.WebApp : null;
+let accessDenied = false;
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -18,15 +21,30 @@ function node(tag, text, className) {
 }
 
 async function api(path, body) {
-  const response = await fetch(path, body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  const headers = {};
+  if (embedded) headers.Authorization = 'tma ' + telegram.initData;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(path, {
+    headers, credentials: embedded ? 'omit' : 'same-origin',
+    method: body === undefined ? 'GET' : 'POST', body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json();
+  if (embedded && [401, 403].includes(response.status)) {
+    lockPanel(data.error);
+  }
   if (!response.ok) throw new Error(data.error ?? 'Permintaan gagal.');
   return data;
 }
 
+function lockPanel(message) {
+  accessDenied = true;
+  if (el('detail').open) el('detail').close();
+  document.querySelector('main').replaceChildren(node('p', message, 'empty'));
+  el('mode').textContent = 'Akses dibatasi';
+}
+
 function feedback(text, error = false) {
+  if (accessDenied) return;
   el('feedback').textContent = text;
   el('feedback').classList.toggle('problem', error);
 }
@@ -37,6 +55,7 @@ async function services() {
   const first = el('targets').childElementCount === 0;
   try {
     const data = await api('/api/services');
+    if (accessDenied) return;
     el('mode').textContent = data.demo ? 'Mode demo' : 'Mode live';
     el('services').replaceChildren();
     el('targets').replaceChildren();
@@ -59,14 +78,15 @@ async function services() {
     }
     el('submit').disabled = !data.services.some(item => item.available);
   } catch (error) {
-    feedback(error.message, true);
+    if (!accessDenied) feedback(error.message, true);
   } finally {
-    el('refresh').disabled = false;
+    if (!accessDenied) el('refresh').disabled = false;
   }
 }
 
 async function showTask(id, open = false) {
   const task = await api('/api/tasks/' + id);
+  if (accessDenied) return;
   if (!open && (!el('detail').open || el('detail').dataset.task !== id)) return;
   el('detail').dataset.task = id;
   el('detail-title').textContent = names[task.engine];
@@ -78,6 +98,7 @@ async function showTask(id, open = false) {
 
 async function refreshQueue() {
   const data = await api('/api/tasks');
+  if (accessDenied) return;
   const signature = JSON.stringify(data);
   if (signature === queueSignature) return;
   queueSignature = signature;
@@ -110,13 +131,14 @@ el('dispatch').onsubmit = async event => {
   el('submit').disabled = true;
   try {
     await api('/api/tasks', { prompt, engines: targets });
+    if (accessDenied) return;
     el('prompt').value = '';
     feedback(targets.length + ' tugas masuk antrean.');
     await refreshQueue();
   } catch (error) {
-    feedback(error.message, true);
+    if (!accessDenied) feedback(error.message, true);
   } finally {
-    el('submit').disabled = false;
+    if (!accessDenied) el('submit').disabled = false;
   }
 };
 
@@ -124,9 +146,14 @@ async function watch() {
   try {
     await refreshQueue();
   } catch (error) {
-    feedback('Antrean: ' + error.message, true);
+    if (!accessDenied) feedback('Antrean: ' + error.message, true);
   }
-  setTimeout(watch, 1500);
+  if (!accessDenied) setTimeout(watch, 1500);
 }
-void services();
-void watch();
+if (embedded && !telegram?.initData) {
+  lockPanel('Buka panel dari tombol Buka Panel di chat bot Telegram.');
+} else {
+  telegram?.ready();
+  telegram?.expand();
+  void services().then(() => { if (!accessDenied) void watch(); });
+}

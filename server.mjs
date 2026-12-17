@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { loadEnvFile } from 'node:process';
 import { configure, engines, execute, health } from './integrations.mjs';
 import { configureTelegram, runTelegram, showTelegramOwner } from './telegram.mjs';
+import { configureMiniApp, verifyMiniApp } from './mini-app.mjs';
 
 try {
   loadEnvFile(new URL('./.env', import.meta.url));
@@ -27,6 +28,7 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) {
 const config = configure(process.env);
 const lan = configureLan(process.env);
 const telegram = configureTelegram(process.env);
+const miniApp = configureMiniApp(process.env, telegram, port);
 const data = new URL('./data/', import.meta.url);
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
@@ -36,6 +38,9 @@ const assets = new Map([
   path, { bytes: readFileSync(new URL('./public/' + name, import.meta.url)), type },
 ]));
 const hosts = new Set(['127.0.0.1:' + port, 'localhost:' + port]);
+const miniPage = assets.get('/').bytes.toString('utf8')
+  .replace('<html lang="id">', '<html lang="id" data-mini-app>')
+  .replace('<!-- Telegram SDK -->', '<script src="https://telegram.org/js/telegram-web-app.js"></script>');
 let db;
 const running = new Map();
 const resultLimit = 120000;
@@ -76,7 +81,8 @@ function send(res, status, body, type = 'application/json') {
     'Content-Type': type + '; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; base-uri 'none'",
+    'Content-Security-Policy': res.getHeader('Content-Security-Policy') ??
+      "default-src 'self'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; base-uri 'none'",
   });
   res.end(type === 'application/json' ? JSON.stringify(body) : body);
 }
@@ -212,6 +218,35 @@ async function handleRequest(req, res) {
     }
   }
 
+  return handlePanel(req, res, 'http://' + host);
+}
+
+async function handleMiniApp(req, res) {
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://telegram.org; frame-ancestors https://web.telegram.org; form-action 'self'; object-src 'none'; base-uri 'none'");
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  const path = req.url?.split('?')[0];
+  if (req.method === 'GET' && path === '/healthz') return send(res, 200, { ok: true });
+  if (req.method === 'GET' && path === '/') return send(res, 200, miniPage, 'text/html');
+  if (req.method === 'GET' && assets.has(path)) {
+    const { bytes, type } = assets.get(path);
+    return send(res, 200, bytes, type);
+  }
+  if (!path?.startsWith('/api/')) return send(res, 404, { error: 'Halaman tidak ditemukan.' });
+
+  if (req.headers.origin && req.headers.origin !== miniApp.origin) {
+    return send(res, 403, { error: 'Permintaan berasal dari alamat yang berbeda.' });
+  }
+  const initData = /^tma (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+  const access = verifyMiniApp(initData, miniApp);
+  if (access !== 200) {
+    return send(res, access, { error: access === 403
+      ? 'Panel ini hanya dapat digunakan oleh akun pemilik bot.'
+      : 'Sesi Telegram tidak valid atau sudah berakhir. Tutup panel dan buka lagi lewat bot.' });
+  }
+  return handlePanel(req, res, miniApp.origin);
+}
+
+async function handlePanel(req, res, origin) {
   const path = req.url?.split('?')[0];
   try {
     if (req.method === 'GET') {
@@ -236,8 +271,8 @@ async function handleRequest(req, res) {
     }
 
     if (req.method === 'POST' && path === '/api/tasks') {
-      if (req.headers['content-type'] !== 'application/json' || req.headers.origin !== 'http://' + host) {
-        return send(res, 415, { error: 'Kirim tugas dari panel lokal.' });
+      if (req.headers['content-type'] !== 'application/json' || req.headers.origin !== origin) {
+        return send(res, 415, { error: 'Kirim tugas dari halaman panel.' });
       }
       enqueue(await readTask(req));
       return send(res, 202, { ok: true });
@@ -277,9 +312,24 @@ server.listen(port, '127.0.0.1', () => {
   }
   console.log('Muse Control · http://127.0.0.1:' + port + (config.demo ? ' (demo)' : ''));
   schedule();
-  if (telegram) {
+  const startTelegram = () => {
+    if (!telegram) return;
     console.log('Bot Telegram aktif untuk satu akun pemilik.');
-    void runTelegram(telegram, telegramJobs, { signal: new AbortController().signal });
+    void runTelegram(telegram, telegramJobs, { signal: new AbortController().signal, miniAppUrl: miniApp?.url });
+  };
+  if (miniApp) {
+    const miniServer = createServer(handleMiniApp);
+    miniServer.on('error', error => {
+      console.error('Mini App gagal: ' + error.message);
+      server.close();
+      process.exitCode = 1;
+    });
+    miniServer.listen(miniApp.port, '0.0.0.0', () => {
+      console.log('Telegram Mini App · ' + miniApp.url);
+      startTelegram();
+    });
+  } else {
+    startTelegram();
   }
   if (lan) {
     const lanServer = createServer(handleRequest);

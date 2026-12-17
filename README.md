@@ -44,6 +44,47 @@ Jalan pintas tersedia melalui `/relay instruksi`, `/bridge instruksi`, dan `/ray
 
 Bot hanya menerima pesan pribadi dari ID pada `TELEGRAM_OWNER_ID`. Tugas masuk ke antrean yang sama dengan panel web. PC harus menyala dan bisa menghubungi Telegram lewat internet. Kamu bisa memakai data seluler iPhone, serta membiarkan `LAN_HOST` kosong jika memakai Telegram saja. Gunakan `DEMO=true` untuk mencoba alur sebelum menghubungkan layanan sungguhan.
 
+## Mini App Telegram saat PC mati
+
+Mini App memakai dashboard Muse Control untuk melihat layanan, mengirim tugas, serta membuka antrean dan hasil di dalam Telegram. Jalankan satu instance di host yang selalu menyala dan punya alamat HTTPS. Menu **Buka Panel** dipasang pada chat pemilik. Server memverifikasi tanda tangan Telegram, umur sesi, dan `TELEGRAM_OWNER_ID` untuk setiap permintaan data.
+
+### Deploy ke VPS atau hosting Docker
+
+1. Siapkan VPS atau hosting container yang mendukung aplikasi selalu aktif, akses keluar ke Telegram, dan volume persisten. Gunakan domain atau subdomain khusus seperti `muse.example.com`. Simpan nilai rahasia di pengaturan hosting atau `.env` privat di server. Gunakan token bot yang sudah dibuat dan ID akunmu. Jika belum tahu ID, kirim `/start` ke bot lalu jalankan `npm run telegram:owner` pada host (dengan token di `.env`, saat bot berhenti).
+2. Tambahkan konfigurasi ini pada host. Biarkan `DEMO=true` untuk uji awal atau isi endpoint layanan sungguhan sebelum beralih ke `DEMO=false`.
+
+   ```dotenv
+   DEMO=true
+   TELEGRAM_BOT_TOKEN=token_dari_botfather
+   TELEGRAM_OWNER_ID=id_numerik_akunmu
+   TELEGRAM_MINI_APP_URL=https://muse.example.com
+   MINI_APP_PORT=8080
+   ```
+
+3. Build Dockerfile dari repo. Pada VPS dengan reverse proxy berjalan langsung di host, jalankan:
+
+   ```sh
+   docker build -t muse-control .
+   docker run -d --name muse-control --restart unless-stopped --env-file .env \
+     --mount type=volume,src=muse-control-data,dst=/app/data \
+     -p 127.0.0.1:8080:8080 muse-control
+   ```
+
+   Untuk mencari ID tanpa Node.js di VPS, build image dulu dan jalankan `docker run --rm --env-file .env muse-control node server.mjs --telegram-owner` setelah mengisi token serta mengirim `/start` ke bot.
+
+4. Arahkan HTTPS untuk domain tersebut ke port Mini App (8080 secara default). Untuk Caddy di VPS, contoh Caddyfile berikut mengasumsikan DNS domain sudah mengarah ke VPS:
+
+   ```caddyfile
+   muse.example.com {
+       reverse_proxy 127.0.0.1:8080
+   }
+   ```
+
+   Jika hosting sudah menangani HTTPS, gunakan port internal 8080, health check `/healthz`, volume `/app/data`, dan satu replika tanpa sleep. Jangan arahkan trafik publik ke port panel lokal 8734.
+5. Buka chat bot dari akun pemilik dan kirim `/start` lagi jika tombol belum terlihat. Ketuk **Buka Panel**, kirim satu tugas demo, lalu buka hasilnya di antrean. Jika sesi berakhir, tutup Mini App dan buka kembali dari bot.
+
+Saat PC mati, hanya layanan yang tersedia dari host akan bisa menerima pekerjaan live. Jalankan Ray dan Bridge/9Router di server atau jaringan privat yang selalu aktif. Muse OpenCode perlu relay di mesin yang selalu menyala dan mendukung setup browser yang didokumentasikan upstream. URL `127.0.0.1` dari container merujuk ke container itu sendiri. Pakai alamat layanan yang dapat dijangkau dari host/container dan periksa status tiap layanan di panel. Dashboard masih dapat dibuka saat salah satu layanan tidak aktif.
+
 ## Hubungkan layanan sungguhan
 
 1. Salin `.env.example` menjadi `.env`. Pastikan `DEMO=false`.
