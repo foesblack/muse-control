@@ -20,6 +20,20 @@ npm start
 
 Buka [http://127.0.0.1:8734](http://127.0.0.1:8734). Secara default panel memakai mode demo yang berjalan tanpa akun atau VPS. Pilih ketiga tujuan dan kirim tugas untuk mencoba alurnya.
 
+## Buka dari Safari iPhone
+
+1. Sambungkan PC dan iPhone ke Wi-Fi yang sama. Di PowerShell PC, jalankan `ipconfig` dan catat **IPv4 Address** pada adaptor Wi-Fi.
+2. Buat `.env` dari `.env.example` jika belum ada. Di `.env`, isi `LAN_HOST` dengan IPv4 PC dan `LAN_PASSWORD` dengan kata sandi unik minimal 12 karakter ASCII tanpa spasi. Jika ingin mencoba dulu tanpa layanan sungguhan, gunakan `DEMO=true`.
+3. Jalankan ulang `npm start`. Di Safari iPhone, buka alamat `http://` yang tercetak pada baris **Safari iPhone**, misalnya `http://192.168.1.25:8734`. Masukkan nama pengguna `muse` dan kata sandi LAN. Riwayat tugas yang tampil sama dengan panel di PC.
+
+Jika Safari tidak bisa tersambung, periksa apakah Wi-Fi memakai profil **Private** di Windows dan apakah kedua perangkat bisa saling berkomunikasi. Jaringan tamu dapat memisahkan perangkat. Bila Windows Firewall masih memblokir koneksi, jalankan PowerShell sebagai administrator di PC dan ganti alamat contoh dengan IPv4 Wi-Fi PC:
+
+```powershell
+New-NetFirewallRule -DisplayName 'Muse Control LAN' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8734 -LocalAddress '192.168.1.25' -RemoteAddress LocalSubnet -Profile Private
+```
+
+Jika IP berubah, perbarui `LAN_HOST` dan alamat pada aturan firewall yang kamu buat. Tetap gunakan Wi-Fi yang kamu percayai karena akses LAN memakai HTTP. Kosongkan `LAN_HOST` dan jalankan ulang panel untuk mematikan akses Wi-Fi.
+
 ## Hubungkan layanan sungguhan
 
 1. Salin `.env.example` menjadi `.env`. Pastikan `DEMO=false`.
@@ -28,7 +42,7 @@ Buka [http://127.0.0.1:8734](http://127.0.0.1:8734). Secara default panel memaka
 4. Siapkan cluster [Ray](https://github.com/ray-project/ray) dengan fitur Jobs Dashboard. Untuk panel di Windows, cluster bisa berjalan pada Linux atau WSL2. Isi `RAY_URL` dengan alamat dashboard privat, misalnya `http://127.0.0.1:8265` bila dashboard sudah dapat diakses melalui loopback. Jika endpoint memerlukan bearer token, isi `RAY_TOKEN`.
 5. Jalankan ulang panel, klik **Cek koneksi**, lalu kirim satu tugas singkat ke setiap layanan. Status terhubung menunjukkan endpoint merespons. Tugas singkat diperlukan untuk memverifikasi login akun Muse, worker VPS, dan penjadwalan Ray.
 
-Panel hanya dapat diakses lewat loopback. Simpan `.env` lokal dan kelola sesi Muse di relay upstream. Ray Jobs dapat menjalankan kode pada cluster. Gunakan endpoint Ray milikmu melalui jalur privat.
+Secara default panel hanya dapat diakses dari PC. Simpan `.env` lokal dan kelola sesi Muse di relay upstream. Ray Jobs dapat menjalankan kode pada cluster. Gunakan endpoint Ray milikmu melalui jalur privat.
 
 ## Antrean dan penyimpanan
 

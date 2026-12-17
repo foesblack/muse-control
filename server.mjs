@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
+import { BlockList, isIPv4 } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { loadEnvFile } from 'node:process';
 import { configure, engines, execute, health } from './integrations.mjs';
@@ -17,6 +19,7 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) {
 }
 
 const config = configure(process.env);
+const lan = configureLan(process.env);
 const data = new URL('./data/', import.meta.url);
 const assets = new Map([
   ['/', ['index.html', 'text/html']],
@@ -31,6 +34,33 @@ const running = new Map();
 const resultLimit = 120000;
 
 class InputError extends Error {}
+
+function digest(value) {
+  return createHash('sha256').update(value).digest();
+}
+
+function configureLan(env) {
+  const address = env.LAN_HOST?.trim();
+  if (!address) return null;
+  if (!isIPv4(address) || !/^(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(address)) {
+    throw new Error('LAN_HOST harus berupa alamat IPv4 privat PC pada jaringan Wi-Fi.');
+  }
+
+  const localInterface = Object.values(networkInterfaces()).flat().find(info =>
+    info?.family === 'IPv4' && !info.internal && info.address === address && info.cidr);
+  if (!localInterface) throw new Error('LAN_HOST tidak ditemukan di PC ini. Cek alamat IPv4 Wi-Fi dengan ipconfig.');
+
+  const password = env.LAN_PASSWORD ?? '';
+  if (!/^[!-~]{12,128}$/.test(password)) {
+    throw new Error('LAN_PASSWORD harus berisi 12–128 karakter ASCII tanpa spasi.');
+  }
+
+  // BlockList is used as a subnet membership check. Always use the socket peer.
+  const subnet = new BlockList();
+  subnet.addSubnet(address, Number(localInterface.cidr.split('/')[1]));
+  const credential = Buffer.from('muse:' + password).toString('base64');
+  return { address, subnet, credentialDigest: digest(credential) };
+}
 
 function send(res, status, body, type = 'application/json') {
   res.writeHead(status, {
@@ -111,11 +141,23 @@ function schedule() {
   }
 }
 
-const server = createServer(async (req, res) => {
+async function handleRequest(req, res) {
   const host = req.headers.host;
-  if (!hosts.has(host) || (req.headers.origin && req.headers.origin !== 'http://' + host) ||
+  const onLan = lan && req.socket.localAddress === lan.address;
+  const knownHost = onLan
+    ? host === lan.address + ':' + port && lan.subnet.check(req.socket.remoteAddress)
+    : hosts.has(host);
+  if (!knownHost || (req.headers.origin && req.headers.origin !== 'http://' + host) ||
       req.headers['sec-fetch-site'] === 'cross-site') {
     return send(res, 403, { error: 'Panel ini hanya menerima akses lokal.' });
+  }
+
+  if (onLan) {
+    const credentials = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(req.headers.authorization ?? '')?.[1];
+    if (!credentials || !timingSafeEqual(digest(credentials), lan.credentialDigest)) {
+      res.setHeader('WWW-Authenticate', 'Basic realm="Muse Control", charset="UTF-8"');
+      return send(res, 401, { error: 'Masuk dengan nama pengguna muse dan kata sandi LAN.' });
+    }
   }
 
   const path = req.url?.split('?')[0];
@@ -154,8 +196,9 @@ const server = createServer(async (req, res) => {
     console.error(error);
     return send(res, 500, { error: 'Panel mengalami kesalahan.' });
   }
-});
+}
 
+const server = createServer(handleRequest);
 server.on('error', (error) => {
   console.error(error.code === 'EADDRINUSE' ? 'Port panel sudah digunakan.' : error.message);
   process.exitCode = 1;
@@ -178,4 +221,11 @@ server.listen(port, '127.0.0.1', () => {
   }
   console.log('Muse Control · http://127.0.0.1:' + port + (config.demo ? ' (demo)' : ''));
   schedule();
+  if (lan) {
+    const lanServer = createServer(handleRequest);
+    lanServer.on('error', error => console.error('Akses Wi-Fi gagal: ' + error.message));
+    lanServer.listen(port, lan.address, () => {
+      console.log('Safari iPhone · http://' + lan.address + ':' + port + ' · pengguna muse');
+    });
+  }
 });
