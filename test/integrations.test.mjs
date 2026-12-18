@@ -75,3 +75,34 @@ test('an unconfigured service fails without making a request', async () => {
   const config = configure({ DEMO: 'false' });
   await assert.rejects(execute(config, { engine: 'bridge', prompt: 'Test' }), /belum dikonfigurasi/);
 });
+
+test('named Muse accounts use their own endpoints, credentials, and job descriptions', async t => {
+  const captured = [];
+  const route = label => (req, body) => {
+    captured.push({ label, authorization: req.headers.authorization, body });
+    return { choices: [{ message: { content: label } }] };
+  };
+  const riset = await fixture(t, route('riset'));
+  const naskah = await fixture(t, route('naskah'));
+  const config = configure({
+    DEMO: 'false',
+    MUSE_ACCOUNT_RISET_TOKEN: 'test-only',
+    MUSE_ACCOUNTS_JSON: JSON.stringify([
+      { id: 'riset', name: 'Muse Riset', jobdesk: 'Verifikasi sumber.', url: riset + '/v1', tokenEnv: 'MUSE_ACCOUNT_RISET_TOKEN' },
+      { id: 'naskah', name: 'Muse Naskah', jobdesk: 'Susun naskah.', url: naskah + '/v1' },
+    ]),
+  });
+  const result = await Promise.all([
+    execute(config, { engine: 'muse-riset', prompt: 'Tugas satu' }),
+    execute(config, { engine: 'muse-naskah', prompt: 'Tugas dua' }),
+  ]);
+  assert.deepEqual(result, ['riset', 'naskah']);
+  assert.equal(config['muse-riset'].limit, 1);
+  assert.equal(config.catalog['muse-riset'].token, undefined);
+  const first = captured.find(call => call.label === 'riset');
+  const second = captured.find(call => call.label === 'naskah');
+  assert.equal(first.authorization, 'Bearer test-only');
+  assert.equal(second.authorization, undefined);
+  assert.match(first.body.messages[0].content, /Verifikasi sumber\.\s+Instruksi tugas:\s+Tugas satu/);
+  assert.match(second.body.messages[0].content, /Susun naskah\.\s+Instruksi tugas:\s+Tugas dua/);
+});

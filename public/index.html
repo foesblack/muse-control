@@ -2,56 +2,69 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Muse Control</title>
   <link rel="stylesheet" href="/style.css">
   <!-- Telegram SDK -->
   <script type="module" src="/panel.js"></script>
 </head>
 <body>
-  <header class="top">
-    <div class="wrap bar">
-      <div class="identity"><span class="logo" aria-hidden="true">M</span><span>Muse Control</span></div>
-      <span id="mode" class="badge neutral">Memuat</span>
-    </div>
-  </header>
-  <main class="wrap">
-    <div class="intro">
-      <h1>Panel pekerjaan</h1>
-      <p>Kirim tugas ke Muse, kelola antrean VPS, dan jalankan komputasi di Ray.</p>
-    </div>
-    <section aria-labelledby="service-title">
-      <div class="section-line">
-        <h2 id="service-title">Layanan</h2>
-        <button type="button" class="quiet" id="refresh">Cek koneksi</button>
-      </div>
-      <div id="services" class="services"></div>
-    </section>
-    <div class="workspace">
-      <section class="surface composer" aria-labelledby="new-title">
-        <h2 id="new-title">Tugas baru</h2>
-        <form id="dispatch">
-          <fieldset><legend>Tujuan</legend><div id="targets" class="targets"></div></fieldset>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="#accounts"><span class="brand-mark" aria-hidden="true">M</span><span>Muse Control</span></a>
+      <nav class="navigation" aria-label="Navigasi utama">
+        <a href="#accounts" data-route="accounts" aria-current="page"><span class="nav-icon people" aria-hidden="true"></span><span>Akun Muse</span></a>
+        <a href="#compose" data-route="compose"><span class="nav-icon plus" aria-hidden="true"></span><span>Buat Tugas</span></a>
+        <a href="#queue" data-route="queue"><span class="nav-icon lines" aria-hidden="true"></span><span>Antrean</span><span class="nav-count" id="nav-count" hidden></span></a>
+        <a href="#results" data-route="results"><span class="nav-icon check" aria-hidden="true"></span><span>Hasil</span></a>
+      </nav>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <span class="mobile-brand"><span class="brand-mark" aria-hidden="true">M</span>Muse Control</span>
+        <span id="mode" class="badge mode">Memuat</span>
+      </header>
+      <section class="view" id="accounts" aria-labelledby="accounts-title">
+        <div class="view-head">
+          <div><h1 id="accounts-title">Akun Muse</h1><p>Pilih akun berdasarkan jobdesk dan pantau koneksinya.</p></div>
+          <button type="button" class="secondary" id="refresh">Cek koneksi</button>
+        </div>
+        <div class="stats">
+          <div><span>Akun Muse</span><strong id="accounts-count">—</strong></div>
+          <div><span>Sedang berjalan</span><strong id="running-count">—</strong></div>
+          <div><span>Tugas selesai</span><strong id="done-count">—</strong></div>
+        </div>
+        <div id="accounts-grid" class="accounts-grid"><p class="empty">Memuat akun…</p></div>
+        <section class="connectors" aria-labelledby="connectors-title">
+          <h2 id="connectors-title">Layanan lain</h2>
+          <div id="connectors-grid" class="accounts-grid"></div>
+        </section>
+      </section>
+      <section class="view" id="compose" aria-labelledby="compose-title" hidden>
+        <div class="view-head"><div><h1 id="compose-title">Buat Tugas</h1><p>Pilih tujuan dan tulis instruksi pekerjaan.</p></div></div>
+        <form id="dispatch" class="surface composer">
+          <fieldset><legend>Akun atau layanan tujuan</legend><div id="targets" class="targets"><p class="empty">Memuat tujuan…</p></div></fieldset>
           <label for="prompt">Instruksi atau teks input</label>
-          <textarea id="prompt" name="prompt" rows="7" required maxlength="12000" placeholder="Contoh: Buat tiga ide video untuk Rexlox."></textarea>
-          <p class="note">Ray menghitung kata dari teks input. Setiap layanan yang dipilih menerima tugas sendiri.</p>
-          <button type="submit" id="submit" disabled>Kirim tugas</button>
-          <p id="feedback" role="status"></p>
+          <textarea id="prompt" rows="6" required maxlength="12000" placeholder="Contoh: Riset tiga ide video tentang misteri internet."></textarea>
+          <p class="hint" id="selection-note">Pilih maksimal 3 tujuan per pengiriman.</p>
+          <button type="submit" class="primary" id="submit" disabled>Kirim tugas</button>
         </form>
       </section>
-      <section class="surface history" aria-labelledby="history-title">
-        <div class="section-line">
-          <h2 id="history-title">Antrean dan hasil</h2>
-          <span class="badge neutral" id="summary">0 aktif</span>
-        </div>
-        <div id="tasks" class="tasks"><p class="empty">Belum ada tugas.</p></div>
+      <section class="view" id="queue" aria-labelledby="queue-title" hidden>
+        <div class="view-head"><div><h1 id="queue-title">Antrean</h1><p>Pantau tugas yang menunggu atau sedang dikerjakan.</p></div></div>
+        <div class="surface task-surface"><label class="filter" for="queue-filter">Tujuan <select id="queue-filter"><option value="">Semua tujuan</option></select></label><div id="queue-list" class="task-list"></div></div>
       </section>
-    </div>
-  </main>
+      <section class="view" id="results" aria-labelledby="results-title" hidden>
+        <div class="view-head"><div><h1 id="results-title">Hasil</h1><p>Buka jawaban dan lihat tugas yang perlu diperiksa.</p></div></div>
+        <div class="surface task-surface"><label class="filter" for="results-filter">Tujuan <select id="results-filter"><option value="">Semua tujuan</option></select></label><div id="results-list" class="task-list"></div></div>
+      </section>
+      <p id="feedback" class="feedback" role="status"></p>
+    </main>
+  </div>
   <dialog id="detail">
-    <form method="dialog" class="section-line">
+    <form method="dialog" class="dialog-head">
       <h2 id="detail-title">Detail tugas</h2>
-      <button type="submit" class="quiet">Tutup</button>
+      <button type="submit" class="secondary">Tutup</button>
     </form>
     <p id="detail-state"></p>
     <h3>Input</h3><pre id="detail-prompt"></pre>

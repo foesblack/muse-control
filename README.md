@@ -110,3 +110,20 @@ npm test
 Tes memeriksa kontrak OpenAI-compatible dan alur Ray melalui server HTTP simulasi. Setup live harus diuji dengan akun dan cluster yang sudah terhubung.
 
 Panel dan adapter ditulis di repo ini. Kode sumber upstream diinstal terpisah dan tetap berada pada proyek pemiliknya.
+
+## Akun Muse dan jobdesk
+
+Buka **Akun Muse** untuk melihat akun, jobdesk, dan status koneksi. Pilih **Buat tugas** pada salah satu akun untuk menetapkannya sebagai tujuan. Di **Antrean** dan **Hasil**, pilih filter akun untuk melihat pekerjaan masing-masing.
+
+Pada Railway, tambahkan variabel `MUSE_ACCOUNTS_JSON` dalam format berikut dan ganti alamat contoh dengan relay yang khusus menangani akun tersebut:
+
+```json
+[
+  {"id":"riset","name":"Muse Riset","jobdesk":"Riset topik dan periksa sumber","url":"https://riset.example.com/v1","model":"muse-chat","tokenEnv":"MUSE_ACCOUNT_RISET_TOKEN"},
+  {"id":"naskah","name":"Muse Naskah","jobdesk":"Tulis dan poles naskah","url":"https://naskah.example.com/v1","model":"muse-chat","tokenEnv":"MUSE_ACCOUNT_NASKAH_TOKEN"}
+]
+```
+
+Masukkan token relay secara terpisah ke variabel yang dirujuk `tokenEnv`. Jika relay privat memang tidak memakai token, hapus properti `tokenEnv`. Setiap URL, model, dan kredensial harus terpetakan ke satu akun Muse pada relay. Bila relay merotasi akun, panel tidak bisa menjamin akun yang menjawab. Jaga ID tetap sama untuk mempertahankan label riwayat. Satu akun memproses satu tugas pada satu waktu. Akun berbeda bisa berjalan paralel.
+
+Mode demo menampilkan profil simulasi Riset, Naskah, dan Visual jika kamu belum mengatur profil. Untuk memakai layanan sungguhan, atur relay yang dapat dijangkau Railway dan set `DEMO=false`. Menu chat bot tetap memakai perintah layanan yang sudah ada. Pemilihan akun dilakukan dari Mini App.

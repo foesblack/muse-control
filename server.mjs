@@ -5,7 +5,7 @@ import { BlockList, isIPv4 } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { loadEnvFile } from 'node:process';
-import { configure, engines, execute, health } from './integrations.mjs';
+import { configure, execute, health } from './integrations.mjs';
 import { configureTelegram, runTelegram, showTelegramOwner } from './telegram.mjs';
 import { configureMiniApp, verifyMiniApp } from './mini-app.mjs';
 
@@ -108,7 +108,7 @@ function validateTask(value) {
   const prompt = typeof value?.prompt === 'string' ? value.prompt.trim() : '';
   if (!prompt || prompt.length > 12000) throw new InputError('Masukkan 1–12.000 karakter.');
   if (!Array.isArray(targets) || !targets.length || targets.length > 3 ||
-      targets.some(id => typeof id !== 'string' || !Object.hasOwn(engines, id)) ||
+      targets.some(id => typeof id !== 'string' || !Object.hasOwn(config.catalog, id)) ||
       new Set(targets).size !== targets.length) {
     throw new InputError('Pilih minimal satu layanan yang berbeda.');
   }
@@ -124,7 +124,7 @@ function enqueue({ targets, prompt }, receipt) {
       .get(receipt.botId, receipt.updateId);
     if (previous) return previous.task_id;
   }
-  if (db.prepare("SELECT COUNT(*) AS total FROM tasks WHERE state IN ('queued', 'running')").get().total >= 60) {
+  if (db.prepare("SELECT COUNT(*) AS total FROM tasks WHERE state IN ('queued', 'running', 'tracking')").get().total + targets.length > 60) {
     throw new InputError('Antrean penuh. Tunggu beberapa pekerjaan selesai.');
   }
   const now = new Date().toISOString();
@@ -180,7 +180,7 @@ function update(id, state, value = null) {
 }
 
 function schedule() {
-  for (const id of Object.keys(engines)) {
+  for (const id of Object.keys(config.catalog)) {
     const free = config[id].limit - (running.get(id) ?? 0);
     if (free < 1) continue;
 
@@ -302,6 +302,12 @@ server.listen(port, '127.0.0.1', () => {
       task_id TEXT PRIMARY KEY REFERENCES tasks(id), bot_id TEXT NOT NULL, owner_id TEXT NOT NULL,
       update_id INTEGER NOT NULL, delivered INTEGER NOT NULL DEFAULT 0, UNIQUE (bot_id, update_id)
     );`);
+  const jobsWithUnknownEngine = db.prepare("SELECT id, engine FROM tasks WHERE state IN ('queued', 'running', 'tracking')").all();
+  for (const task of jobsWithUnknownEngine) {
+    if (!Object.hasOwn(config.catalog, task.engine)) {
+      update(task.id, 'failed', 'Akun atau layanan untuk tugas ini sudah tidak dikonfigurasi.');
+    }
+  }
   const interrupted = db.prepare("SELECT id, engine FROM tasks WHERE state = 'running'").all();
   for (const task of interrupted) {
     if (task.engine === 'ray' && !config.demo) {
