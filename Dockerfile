@@ -6,6 +6,5 @@ COPY --chown=node:node public ./public
 COPY --chown=node:node ray ./ray
 RUN install -d -o node -g node /app/data
 USER node
-VOLUME ["/app/data"]
 EXPOSE 8080
 CMD ["node", "server.mjs"]
